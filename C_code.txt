@@ -1,0 +1,106 @@
+#include <ESP8266WiFi.h>
+#include <ESP8266HTTPClient.h>
+
+const char* ssid = "Redmi Note 10S";
+const char* password = "Apple333";
+
+String serverUrl = "http://vending585655.store/vending_machine/api/switch/status";
+
+// Motor pins
+#define MOTOR1 D5
+#define MOTOR2 D6
+
+// Dispense timing
+const unsigned long DISPENSE_TIME = 3000;
+
+// State variables
+bool busy = false;
+unsigned long motorStartTime = 0;
+int activeMotor = -1;
+
+void stopMotors() {
+  digitalWrite(MOTOR1, LOW);
+  digitalWrite(MOTOR2, LOW);
+  busy = false;
+  activeMotor = -1;
+  Serial.println("Motor stopped");
+}
+
+void startMotor(int motorPin) {
+  stopMotors();
+  digitalWrite(motorPin, HIGH);
+  motorStartTime = millis();
+  busy = true;
+  activeMotor = motorPin;
+  Serial.println("Motor started");
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(MOTOR1, OUTPUT);
+  pinMode(MOTOR2, OUTPUT);
+  pinMode(LED_BUILTIN, OUTPUT);
+
+  stopMotors();
+  digitalWrite(LED_BUILTIN, HIGH);
+
+  WiFi.begin(ssid, password);
+  Serial.print("Connecting to WiFi");
+
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+
+  Serial.println("\nWiFi connected");
+}
+
+void loop() {
+
+  if (WiFi.status() == WL_CONNECTED) {
+
+    WiFiClient client;
+    HTTPClient http;
+    http.begin(client, serverUrl);
+
+    int httpCode = http.GET();
+
+    if (httpCode > 0) {
+      String payload = http.getString();
+      payload.toLowerCase();
+
+      Serial.println("Payload: " + payload);
+      digitalWrite(LED_BUILTIN, LOW); // server OK
+
+      // ----------- COMMAND HANDLING -----------
+
+      if (payload.indexOf("\"complete\"") != -1) {
+        // unlock system
+        if (!busy) {
+          Serial.println("System idle");
+        }
+      }
+
+      else if (!busy && payload.indexOf("\"on\"") != -1) {
+        startMotor(MOTOR1);
+      }
+
+      else if (!busy && payload.indexOf("\"off\"") != -1) {
+        startMotor(MOTOR2);
+      }
+    }
+
+    http.end();
+  } else {
+    digitalWrite(LED_BUILTIN, HIGH); // no server
+  }
+
+  // ----------- MOTOR STOP TIMING -----------
+
+  if (busy && millis() - motorStartTime >= DISPENSE_TIME) {
+    stopMotors();
+  }
+
+  delay(200); // fast polling, won't miss "on/off"
+}
